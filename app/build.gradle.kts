@@ -10,11 +10,11 @@ android {
     }
 
     defaultConfig {
-        applicationId  = "com.openlauncher.app"
+        applicationId  = "gr.auris.launcher"
         minSdk         = 21
         targetSdk      = 36
-        versionCode    = 6
-        versionName    = "0.0.5"
+        versionCode    = 100
+        versionName    = "0.0.5-auris.1"
     }
 
     buildTypes {
