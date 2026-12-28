@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -178,6 +179,31 @@ fun HomeScreen(
                 fontSize      = 14.sp
             )
             Spacer(Modifier.weight(1f))
+            // Always-visible Android Auto button (the Now Playing card hides its
+            // Android Auto tile while media is playing).
+            if (settings.androidAutoPackage.isNotEmpty() && !editMode) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(accent.copy(alpha = if (isDayMode) 0.18f else 0.22f))
+                        .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                        .clickable { onLaunchAndroidAuto() }
+                        .padding(horizontal = 18.dp)
+                ) {
+                    Icon(Icons.Default.DirectionsCar, null, tint = accent, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "ANDROID AUTO",
+                        color         = if (isDayMode) Color(0xFF111111) else Color.White,
+                        fontSize      = 13.sp,
+                        letterSpacing = 2.sp,
+                        fontWeight    = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+            }
             AnimatedVisibility(visible = isWifi, enter = fadeIn(), exit = fadeOut()) {
                 Icon(Icons.Default.Wifi, "WiFi", tint = statusIconColor, modifier = Modifier.size(16.dp))
             }

@@ -23,6 +23,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openlauncher.app.util.LocationData
+import com.openlauncher.app.util.TripRecorder
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 
 @Composable
@@ -47,17 +49,18 @@ fun TripTrackerWidget(
     val teRed = Color(0xFFFF2D55) // Still useful for Reset/Stopped indicator
     val teGrey = if (isDayMode) Color(0xFFCCCCCC) else Color(0xFF2E3238)
 
-    var isRunning by rememberSaveable { mutableStateOf(false) }
-    var driveTimeSeconds by rememberSaveable { mutableLongStateOf(0L) }
-    var idleTimeSeconds by rememberSaveable { mutableLongStateOf(0L) }
-    var totalSpeedSum by rememberSaveable { mutableDoubleStateOf(0.0) }
-    var movingSecondsCount by rememberSaveable { mutableLongStateOf(0L) }
-    var tripDistanceMeters by rememberSaveable { mutableDoubleStateOf(0.0) }
+    // Trip state lives in TripRecorder (foreground service), so it keeps counting
+    // while Android Auto / navigation is on screen and survives a restart.
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { TripRecorder.load(context) }
+    val trip by TripRecorder.state.collectAsState()
+    val isRunning = trip.isRunning
+    val driveTimeSeconds = trip.driveTimeSeconds
+    val idleTimeSeconds = trip.idleTimeSeconds
+    val totalSpeedSum = trip.totalSpeedSum
+    val movingSecondsCount = trip.movingSecondsCount
+    val tripDistanceMeters = trip.tripDistanceMeters
 
-    // The trip loop is keyed on isRunning only, so it must read location through
-    // rememberUpdatedState — a plain parameter capture would freeze the GPS fix
-    // at the moment tracking started and the trip would record nothing.
-    val currentLocation by rememberUpdatedState(location)
 
     var activeMode by rememberSaveable { mutableStateOf("TRIP") } // "TRIP" or "0-100"
     
@@ -135,27 +138,6 @@ fun TripTrackerWidget(
             isSimulating = false
         } else {
             simSpeed = 0f
-        }
-    }
-
-    // Trip update loop
-    LaunchedEffect(isRunning) {
-        var lastTickMs = android.os.SystemClock.elapsedRealtime()
-        while (isRunning) {
-            delay(1000)
-            val now = android.os.SystemClock.elapsedRealtime()
-            // Measure the real interval instead of assuming exactly 1 s per tick
-            val dtSeconds = ((now - lastTickMs) / 1000.0).coerceIn(0.0, 5.0)
-            lastTickMs = now
-            val currentSpeed = currentLocation?.speedMps ?: 0f
-            if (currentSpeed > 0.5f) {
-                driveTimeSeconds++
-                totalSpeedSum += currentSpeed
-                movingSecondsCount++
-                tripDistanceMeters += currentSpeed * dtSeconds
-            } else {
-                idleTimeSeconds++
-            }
         }
     }
 
@@ -518,7 +500,7 @@ fun TripTrackerWidget(
                         accelStartTime = 0L
                         accelEndTime = 0L
                     } else {
-                        isRunning = !isRunning
+                        TripRecorder.toggle(context)
                     }
                 },
                 isDayMode = isDayMode
@@ -543,11 +525,7 @@ fun TripTrackerWidget(
                         accelEndTime = 0L
                         bestAccelTime = null
                     } else {
-                        driveTimeSeconds = 0L
-                        idleTimeSeconds = 0L
-                        totalSpeedSum = 0.0
-                        movingSecondsCount = 0L
-                        tripDistanceMeters = 0.0
+                        TripRecorder.reset(context)
                     }
                 },
                 isDayMode = isDayMode
