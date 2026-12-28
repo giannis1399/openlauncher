@@ -298,6 +298,13 @@ class MainActivity : ComponentActivity() {
         vm.refreshMedia()
     }
 
+    // Home key while we are already the front activity arrives here (singleTask home),
+    // not in onCreate: return to the home page instead of staying in settings / app list.
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(android.content.Intent.CATEGORY_HOME)) vm.goHome()
+    }
+
     override fun onStop() {
         super.onStop()
         vm.stopLocationUpdates()

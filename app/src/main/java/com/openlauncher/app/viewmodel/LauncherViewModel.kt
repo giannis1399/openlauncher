@@ -62,6 +62,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun navigate(dest: NavDestination) { _nav.value = dest }
 
+    /** Home key pressed while the launcher is already in front: leave any sub-screen or picker. */
+    fun goHome() {
+        _shortcutPickerSlot.value = null
+        _appPickerTarget.value = null
+        _nav.value = NavDestination.HOME
+    }
+
     // ── Shortcut picker ───────────────────────────────────────────────────────
     private val _shortcutPickerSlot = MutableStateFlow<Int?>(null)
     val shortcutPickerSlot: StateFlow<Int?> = _shortcutPickerSlot

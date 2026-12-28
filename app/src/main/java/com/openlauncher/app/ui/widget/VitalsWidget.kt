@@ -94,7 +94,22 @@ fun VitalsWidget(
             val memInfo = ActivityManager.MemoryInfo()
             am.getMemoryInfo(memInfo)
             
-            val availGb = memInfo.availMem.toDouble() / (1024.0 * 1024.0 * 1024.0)
+            // Some head units (hzbhd/Autochips) serve a static, fake /proc/meminfo, so
+            // availMem never moves. /proc/vmstat page counters are real: estimate
+            // available memory as free pages + page cache, like MemAvailable does.
+            val vmstatAvail = try {
+                var free = -1L; var active = -1L; var inactive = -1L
+                File("/proc/vmstat").forEachLine { l ->
+                    when {
+                        l.startsWith("nr_free_pages ")     -> free     = l.substringAfter(' ').trim().toLong()
+                        l.startsWith("nr_active_file ")    -> active   = l.substringAfter(' ').trim().toLong()
+                        l.startsWith("nr_inactive_file ")  -> inactive = l.substringAfter(' ').trim().toLong()
+                    }
+                }
+                if (free >= 0 && active >= 0 && inactive >= 0) (free + active + inactive) * 4096L else -1L
+            } catch (_: Exception) { -1L }
+            val availBytes = if (vmstatAvail in 1 until memInfo.totalMem) vmstatAvail else memInfo.availMem
+            val availGb = availBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
             val totalGb = memInfo.totalMem.toDouble() / (1024.0 * 1024.0 * 1024.0)
             val usedGb = totalGb - availGb
             
