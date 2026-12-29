@@ -388,12 +388,14 @@ fun SettingsScreen(
                     DayNightMode.DARK   -> "Always dark"
                     DayNightMode.LIGHT  -> "Always light"
                     DayNightMode.AUTO   -> "Sunrise / sunset"
+                    DayNightMode.HEADLIGHTS -> "Dark when the car lights are on"
                     DayNightMode.SYSTEM -> "Follows system theme"
                 },
                 icon = when (settings.dayNightMode) {
                     DayNightMode.DARK   -> Icons.Default.NightlightRound
                     DayNightMode.LIGHT  -> Icons.Default.LightMode
                     DayNightMode.AUTO   -> Icons.Default.Brightness4
+                    DayNightMode.HEADLIGHTS -> Icons.Default.Highlight
                     DayNightMode.SYSTEM -> Icons.Default.PhoneAndroid
                 }
             ) {
@@ -408,6 +410,7 @@ fun SettingsScreen(
                                         DayNightMode.DARK   -> "Dark"
                                         DayNightMode.LIGHT  -> "Light"
                                         DayNightMode.AUTO   -> "Sunset"
+                                        DayNightMode.HEADLIGHTS -> "Lights"
                                         DayNightMode.SYSTEM -> "System"
                                     },
                                     fontSize  = 9.sp,

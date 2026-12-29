@@ -22,6 +22,7 @@ import com.openlauncher.app.data.ShortcutConfig
 import com.openlauncher.app.data.SoundPadConfig
 import com.openlauncher.app.data.WeatherApi
 import com.openlauncher.app.data.WeatherCache
+import com.openlauncher.app.util.HzbhdShare
 import com.openlauncher.app.data.activeWidgetIds
 import com.openlauncher.app.data.computeWidgetMove
 import com.openlauncher.app.data.defaultShortcuts
@@ -438,18 +439,46 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // (minDistance filters), so AUTO mode must also flip on time alone.
     private val minuteTicker = flow { while (true) { emit(Unit); delay(60_000L) } }
 
-    val isDayMode: StateFlow<Boolean> = combine(settings, locationMgr.location, minuteTicker) { s, loc, _ ->
+    // Headlight input from the hzbhd MCU (null = unit doesn't report it)
+    private val _carLights = MutableStateFlow<Boolean?>(null)
+
+    // hzbhd tuner, mirrored while the radio is the active source
+    private val _bhdRadio = MutableStateFlow<HardwareRadioState?>(null)
+
+    private fun startHzbhdPolling() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        if (!HzbhdShare.available) return@launch
+        var tick = 0
+        while (true) {
+            if (tick % 2 == 0) _carLights.value = HzbhdShare.headlightsOn()
+            _bhdRadio.value = HzbhdShare.activeRadio()?.let { r ->
+                HardwareRadioState(
+                    band = r.band.ifBlank { "FM" },
+                    freq = r.freq.ifBlank { "—" },
+                    stationName = r.psName.takeIf { it.isNotBlank() },
+                    canTune = false
+                )
+            }
+            tick++
+            delay(1_500L)
+        }
+    }
+
+    private fun sunsetIsDay(loc: LocationData?): Boolean {
+        // Before the first GPS fix use where the weather was last fetched,
+        // so the theme doesn't sit in dark mode all morning in a garage
+        val pos = loc?.let { it.latitude to it.longitude }
+            ?: WeatherCache.load(getApplication())?.let { it.lat to it.lon }
+        return if (pos != null) SunriseSunset.isDay(pos.first, pos.second)
+        else java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 7..18
+    }
+
+    val isDayMode: StateFlow<Boolean> = combine(settings, locationMgr.location, minuteTicker, _carLights) { s, loc, _, lights ->
         when (s.dayNightMode) {
             DayNightMode.DARK   -> false
             DayNightMode.LIGHT  -> true
-            DayNightMode.AUTO   -> {
-                // Before the first GPS fix use where the weather was last fetched,
-                // so the theme doesn't sit in dark mode all morning in a garage
-                val pos = loc?.let { it.latitude to it.longitude }
-                    ?: WeatherCache.load(getApplication())?.let { it.lat to it.lon }
-                if (pos != null) SunriseSunset.isDay(pos.first, pos.second)
-                else java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 7..18
-            }
+            DayNightMode.AUTO   -> sunsetIsDay(loc)
+            // Follow the headlight switch; fall back to sunset on units without it
+            DayNightMode.HEADLIGHTS -> lights?.let { !it } ?: sunsetIsDay(loc)
             DayNightMode.SYSTEM -> false // placeholder — overridden in MainActivity via isSystemInDarkTheme()
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -576,8 +605,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // MCU backend wins when present; otherwise mirror the radio app's session
     val hardwareRadio: StateFlow<HardwareRadioState?> =
-        combine(_mcuRadio, nowPlaying, settings) { mcu, np, _ ->
-            mcu ?: np?.let { parseSessionRadio(it) }
+        combine(_mcuRadio, _bhdRadio, nowPlaying, settings) { mcu, bhd, np, _ ->
+            mcu ?: bhd ?: np?.let { parseSessionRadio(it) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private fun radioSessionController() = nowPlaying.value?.controller?.takeIf { c ->
@@ -690,6 +719,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         loadInstalledApps()
         refreshConnectivity()
         if (hasSzchoicewayMcu) startHardwareRadioObserver()
+        startHzbhdPolling()
         // Weather: show the offline cache straight away, then fetch on the first
         // location fix (or the cached position before GPS locks) every 30 minutes.
         // Failed fetches retry after 5 minutes and fall back to the cached forecast,

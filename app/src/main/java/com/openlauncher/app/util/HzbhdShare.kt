@@ -1,0 +1,90 @@
+package com.openlauncher.app.util
+
+import android.os.IBinder
+import android.os.Parcel
+import android.util.Log
+
+/**
+ * Reads the hzbhd head-unit "share" data services (share_MCU, share_HARDWARE,
+ * share_SOURCE_MANAGER …). The vendor apps publish system state there — headlight
+ * input, current source, tuner frequency and RDS name — through a plain AIDL
+ * interface, which we call by hand so no vendor library is needed.
+ * Returns null on units without these services.
+ */
+object HzbhdShare {
+    private const val TAG = "HzbhdShare"
+    private const val DESCRIPTOR = "com.hzbhd.proxy.share.aidl.IShareDataService"
+    private const val TX_GET_INT = 3
+    private const val TX_GET_STRING = 8
+
+    const val MCU = "MCU"
+    const val HARDWARE = "HARDWARE"
+    const val SOURCE_MANAGER = "SOURCE_MANAGER"
+
+    const val KEY_LIGHT = "sys.Light"                              // 1 = headlights on (ILL wire)
+    const val KEY_RADIO_INFO = "radio.RadioInfo"                   // JSON: band, freq, unit, psName…
+    const val KEY_CURRENT_SOURCE = "sourcemanager.CurrentSource"   // JSON: id, pkgName, clsName
+    const val SOURCE_FM = 18
+
+    private val getService by lazy {
+        runCatching {
+            Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
+        }.getOrNull()
+    }
+    private val binders = HashMap<String, IBinder>()
+    private var warned = false
+
+    private fun binder(module: String): IBinder? = synchronized(binders) {
+        binders[module]?.takeIf { it.isBinderAlive }?.let { return it }
+        val b = runCatching { getService?.invoke(null, "share_$module") as IBinder? }.getOrNull()
+        if (b != null) binders[module] = b
+        else if (!warned) { warned = true; Log.w(TAG, "share_$module not reachable") }
+        b
+    }
+
+    val available: Boolean get() = binder(MCU) != null
+
+    private fun <T> call(module: String, code: Int, key: String, read: (Parcel) -> T): T? {
+        val b = binder(module) ?: return null
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(DESCRIPTOR)
+            data.writeString(key)
+            b.transact(code, data, reply, 0)
+            reply.readException()
+            read(reply)
+        } catch (e: Exception) {
+            Log.w(TAG, "call $module/$key failed: $e")
+            synchronized(binders) { binders.remove(module) }
+            null
+        } finally {
+            data.recycle(); reply.recycle()
+        }
+    }
+
+    fun getInt(module: String, key: String): Int? = call(module, TX_GET_INT, key) { it.readInt() }
+    fun getString(module: String, key: String): String? = call(module, TX_GET_STRING, key) { it.readString() }
+
+    /** Headlights on? null when the unit doesn't report it. */
+    fun headlightsOn(): Boolean? = getInt(MCU, KEY_LIGHT)?.takeIf { it >= 0 }?.let { it != 0 }
+
+    /** Current tuner state when the radio is the active source, else null. */
+    data class Radio(val band: String, val freq: String, val unit: String, val psName: String)
+
+    fun activeRadio(): Radio? {
+        val src = getString(SOURCE_MANAGER, KEY_CURRENT_SOURCE) ?: return null
+        val id = runCatching { org.json.JSONObject(src).optInt("id", -1) }.getOrDefault(-1)
+        if (id != SOURCE_FM) return null
+        val info = getString(HARDWARE, KEY_RADIO_INFO) ?: return null
+        return runCatching {
+            val j = org.json.JSONObject(info)
+            Radio(
+                band   = j.optString("band", "FM"),
+                freq   = j.optString("freq", ""),
+                unit   = j.optString("unit", "MHz"),
+                psName = j.optString("psName", "").trim()
+            )
+        }.getOrNull()
+    }
+}
