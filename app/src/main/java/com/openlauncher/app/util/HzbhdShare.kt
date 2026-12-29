@@ -80,7 +80,7 @@ object HzbhdShare {
     fun headlightsOn(): Boolean? = getInt(MCU, KEY_LIGHT)?.takeIf { it >= 0 }?.let { it != 0 }
 
     /** Current tuner state when the radio is the active source, else null. */
-    data class Radio(val band: String, val freq: String, val unit: String, val psName: String)
+    data class Radio(val band: String, val freq: String, val unit: String, val psName: String, val presetIndex: Int = 0)
 
     fun activeRadio(): Radio? {
         val src = getString(SOURCE_MANAGER, KEY_CURRENT_SOURCE) ?: return null
@@ -93,7 +93,8 @@ object HzbhdShare {
                 band   = j.optString("band", "FM"),
                 freq   = j.optString("freq", ""),
                 unit   = j.optString("unit", "MHz"),
-                psName = j.optString("psName", "").trim()
+                psName = j.optString("psName", "").trim(),
+                presetIndex = j.optInt("presetIndex", 0)
             )
         }.getOrNull()
     }
@@ -107,6 +108,7 @@ object HzbhdShare {
     const val K_PREV = 21        // previous preset
     const val K_SEEK_UP = 22     // K_FASTF: tuner seeks to the next station
     const val K_SEEK_DOWN = 23   // K_FASTB
+    const val K_1 = 33           // K_1..K_6 = 33..38: recall preset 1..6
     private const val ACTION_CLICK = 0
 
     /** Sends a hardware-style key click; true if the dispatcher accepted the call. */

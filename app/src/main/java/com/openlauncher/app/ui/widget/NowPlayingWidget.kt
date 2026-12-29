@@ -64,6 +64,7 @@ fun NowPlayingWidget(
     onLaunchHardwareRadio: () -> Unit = {},
     onStopHardwareRadio: () -> Unit = {},
     onRadioSeekUp: () -> Unit = {},
+    onRadioPreset: (Int) -> Unit = {},
     onRadioSeekDown: () -> Unit = {},
     onRadioCycleFm: () -> Unit = {},
     onRadioSwitchAm: () -> Unit = {},
@@ -107,6 +108,7 @@ fun NowPlayingWidget(
                     onLaunchHardwareRadio = onLaunchHardwareRadio,
                     onStopHardwareRadio = onStopHardwareRadio,
                     onRadioSeekUp = onRadioSeekUp,
+                    onRadioPreset = onRadioPreset,
                     onRadioSeekDown = onRadioSeekDown,
                     onRadioCycleFm = onRadioCycleFm,
                     onRadioSwitchAm = onRadioSwitchAm,
@@ -200,6 +202,7 @@ private fun RadioDeck(
     onLaunchHardwareRadio: () -> Unit,
     onStopHardwareRadio: () -> Unit,
     onRadioSeekUp: () -> Unit,
+    onRadioPreset: (Int) -> Unit,
     onRadioSeekDown: () -> Unit,
     onRadioCycleFm: () -> Unit,
     onRadioSwitchAm: () -> Unit,
@@ -372,6 +375,34 @@ private fun RadioDeck(
                 )
                 if (powerOn) {
                     Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(accent))
+                }
+            }
+        }
+
+        // ── Presets 1–6 (hzbhd tuner): recall with the panel number keys ─────
+        hardwareRadio.presetFreqs?.let { freqs ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (i in 0 until 6) {
+                    val n = i + 1
+                    val active = hardwareRadio.presetIndex == n
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(30.dp)
+                            .border(1.dp, if (active) accent else borderColor, RoundedCornerShape(3.dp))
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(if (active) accent.copy(alpha = 0.15f) else Color.Transparent)
+                            .clickable(enabled = powerOn) { onRadioPreset(n) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            freqs[i]?.let { f -> f.toFloatOrNull()?.let { "%.1f".format(it) } ?: f } ?: "P$n",
+                            color = if (active) (if (isDayMode) Color(0xFF1B4F8F) else accent) else contentColor.copy(alpha = 0.8f),
+                            fontSize = 9.sp, fontFamily = FontFamily.Monospace,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

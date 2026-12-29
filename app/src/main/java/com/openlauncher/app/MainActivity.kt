@@ -232,6 +232,7 @@ class MainActivity : ComponentActivity() {
                                         onLaunchHardwareRadio = { vm.launchHardwareRadioApp() },
                                         onStopHardwareRadio   = { vm.stopHardwareRadioApp() },
                                         onRadioSeekUp         = { vm.radioSeekUp() },
+                                        onRadioPreset         = { n -> vm.radioPreset(n) },
                                         onRadioSeekDown       = { vm.radioSeekDown() },
                                         onRadioCycleFm        = { vm.radioCycleFm() },
                                         onRadioSwitchAm       = { vm.radioSwitchAm() },
@@ -297,6 +298,16 @@ class MainActivity : ComponentActivity() {
             }
             } // CompositionLocalProvider
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        vm.onHomeCovered()
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) vm.onUserTouch()
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onResume() {

@@ -387,6 +387,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val weatherError: StateFlow<String?> = _weatherError
 
     private var weatherJob: Job? = null
+    @Volatile private var weatherOkMs = 0L
+    @Volatile private var weatherTryMs = 0L
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var lastLiveWeatherMs = 0L
 
     /** Show the cached forecast for this hour unless a recent live reading is on screen. */
@@ -452,6 +455,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // audio keeps playing — but never over the reverse camera or a projection app.
     private val homeOnWakeSources = setOf(1, 2, 3, 4, 5, 6, 7, 18, 22, 24)
     private var wakeReceiver: android.content.BroadcastReceiver? = null
+    // Armed at screen off; the first time the restored source covers home after
+    // the next wake we come straight back (no fixed delay). A touch disarms it,
+    // so the user opening an app from home is never undone.
+    @Volatile private var wakeArmed = false
+    @Volatile private var screenOnAtMs = 0L
+
+    /** MainActivity.onPause: something covered home. */
+    fun onHomeCovered() {
+        if (!wakeArmed) return
+        val app = getApplication<Application>()
+        val pm = app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        if (!pm.isInteractive) return
+        wakeArmed = false
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            bringHomeOverRestoredSource("covered", longArrayOf(250L))
+        }
+    }
+
+    /** Any touch on home: the user is in control now. */
+    fun onUserTouch() {
+        if (wakeArmed && android.os.SystemClock.elapsedRealtime() - screenOnAtMs > 300L) wakeArmed = false
+    }
 
     /** The unit restores the last source app (radio etc.) over home after a
      *  wake or a cold boot; bring home back over it unless reversing. */
@@ -493,12 +518,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val app = getApplication<Application>()
         val r = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (i.action == Intent.ACTION_SCREEN_OFF) { wakeArmed = true; return }
+                screenOnAtMs = now
+                // Fallback for when the cover isn't seen (launcher not on top
+                // at wake): check once after the source has surely settled.
                 viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    bringHomeOverRestoredSource("screen on", longArrayOf(2_500L, 2_500L))
+                    delay(3_000L)
+                    if (wakeArmed) {
+                        wakeArmed = false
+                        bringHomeOverRestoredSource("screen on", longArrayOf(0L))
+                    }
                 }
             }
         }
-        app.registerReceiver(r, android.content.IntentFilter(Intent.ACTION_SCREEN_ON))
+        app.registerReceiver(r, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
+        })
         wakeReceiver = r
     }
 
@@ -508,11 +544,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         while (true) {
             if (tick % 2 == 0) _carLights.value = HzbhdShare.headlightsOn()
             _bhdRadio.value = HzbhdShare.activeRadio()?.let { r ->
+                val band = r.band.ifBlank { "FM" }
+                if (r.presetIndex in 1..6 && r.freq.isNotBlank()) learnPreset(band, r.presetIndex, r.freq)
                 HardwareRadioState(
-                    band = r.band.ifBlank { "FM" },
+                    band = band,
                     freq = r.freq.ifBlank { "—" },
                     stationName = r.psName.takeIf { it.isNotBlank() },
-                    canTune = false
+                    canTune = false,
+                    presetIndex = r.presetIndex,
+                    presetFreqs = (1..6).map { presetFreq(band, it) }
                 )
             }
             tick++
@@ -566,7 +606,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val freq: String,
         val stationName: String? = null,
         // Direct tuning + FM1/FM2/FM3/AM switching — vendor MCU backend only
-        val canTune: Boolean = false
+        val canTune: Boolean = false,
+        // hzbhd units: active preset (1..6, 0 = none) and the frequency learned
+        // for each preset of this band (null = not seen yet)
+        val presetIndex: Int = 0,
+        val presetFreqs: List<String?>? = null
     ) {
         val display get() = "$band  $freq"
         val isAm    get() = band.equals("AM", ignoreCase = true)
@@ -709,6 +753,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // Seek routes to the MCU when that backend is live, otherwise to the radio
     // app's MediaSession — skip next/prev is how these apps expose seek.
+    // Preset frequencies as the radio reports them (presetIndex + freq); the
+    // tuner's own list isn't shared, so we learn it as presets get played.
+    private val presetPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("radio_presets", Context.MODE_PRIVATE)
+    }
+    private fun presetFreq(band: String, n: Int): String? = presetPrefs.getString("$band.$n", null)
+    private fun learnPreset(band: String, n: Int, freq: String) {
+        if (presetFreq(band, n) != freq) presetPrefs.edit().putString("$band.$n", freq).apply()
+    }
+
+    /** Recall preset [n] (1..6) on the unit's tuner, like the panel number keys. */
+    fun radioPreset(n: Int) {
+        if (n !in 1..6) return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { HzbhdShare.sendKey(HzbhdShare.K_1 + n - 1) }
+    }
+
     fun radioSeekUp()   = radioSeek(up = true)
     fun radioSeekDown() = radioSeek(up = false)
 
@@ -783,6 +843,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         radioObserver = null
         wakeReceiver?.let { runCatching { getApplication<Application>().unregisterReceiver(it) } }
         wakeReceiver = null
+        netCallback?.let {
+            val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            runCatching { cm.unregisterNetworkCallback(it) }
+        }
+        netCallback = null
     }
 
     init {
@@ -802,9 +867,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         // Failed fetches retry after 5 minutes and fall back to the cached forecast,
         // which the minute ticker also rolls forward hour by hour while offline.
         showCachedWeatherIfStale()
+        registerNetworkWeatherTrigger()
         viewModelScope.launch {
-            var lastOkMs = 0L
-            var lastTryMs = 0L
             merge(
                 locationMgr.location.filterNotNull().map { it.latitude to it.longitude },
                 minuteTicker.mapNotNull {
@@ -814,13 +878,46 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             ).collect { (lat, lon) ->
                 showCachedWeatherIfStale()
                 val now = System.currentTimeMillis()
-                if (now - lastOkMs >= 30 * 60 * 1_000L && now - lastTryMs >= 5 * 60 * 1_000L) {
-                    lastTryMs = now
-                    fetchWeather(lat, lon, settings.value.unitSystem.name == "METRIC") { ok ->
-                        if (ok) lastOkMs = System.currentTimeMillis()
-                    }
+                if (now - weatherOkMs >= 30 * 60 * 1_000L && now - weatherTryMs >= 5 * 60 * 1_000L) {
+                    fetchWeatherNow(lat, lon)
                 }
             }
         }
+    }
+
+    private fun fetchWeatherNow(lat: Double, lon: Double) {
+        weatherTryMs = System.currentTimeMillis()
+        fetchWeather(lat, lon, settings.value.unitSystem.name == "METRIC") { ok ->
+            if (ok) weatherOkMs = System.currentTimeMillis()
+        }
+    }
+
+    /** Internet often appears only later (phone hotspot, Wi-Fi at home): fetch
+     *  the weather as soon as a network is validated instead of waiting for the
+     *  next 30-minute slot. */
+    private fun registerNetworkWeatherTrigger() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            private var validated = false
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: NetworkCapabilities) {
+                val ok = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (ok && !validated) viewModelScope.launch {
+                    refreshConnectivity()
+                    // Skip if a live forecast arrived in the last 10 minutes
+                    if (System.currentTimeMillis() - weatherOkMs < 10 * 60 * 1_000L) return@launch
+                    val pos = locationMgr.location.value?.let { it.latitude to it.longitude }
+                        ?: WeatherCache.load(getApplication())?.let { it.lat to it.lon }
+                        ?: return@launch
+                    fetchWeatherNow(pos.first, pos.second)
+                }
+                validated = ok
+            }
+            override fun onLost(network: android.net.Network) {
+                validated = false
+                viewModelScope.launch { refreshConnectivity() }
+            }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(cb) }.onSuccess { netCallback = cb }
     }
 }
