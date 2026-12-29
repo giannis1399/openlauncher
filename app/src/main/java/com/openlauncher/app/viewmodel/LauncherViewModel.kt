@@ -707,8 +707,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // Seek routes to the MCU when that backend is live, otherwise to the radio
     // app's MediaSession — skip next/prev is how these apps expose seek.
-    fun radioSeekUp()   { if (mcuActive) sendMcuBytes(0x02, 0x0f) else radioSessionController()?.transportControls?.skipToNext() }
-    fun radioSeekDown() { if (mcuActive) sendMcuBytes(0x02, 0x0e) else radioSessionController()?.transportControls?.skipToPrevious() }
+    fun radioSeekUp()   = radioSeek(up = true)
+    fun radioSeekDown() = radioSeek(up = false)
+
+    private fun radioSeek(up: Boolean) {
+        when {
+            mcuActive -> sendMcuBytes(0x02, if (up) 0x0f else 0x0e)
+            // hzbhd units: press the same key the panel/steering wheel sends
+            _bhdRadio.value != null -> viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                HzbhdShare.sendKey(if (up) HzbhdShare.K_SEEK_UP else HzbhdShare.K_SEEK_DOWN)
+            }
+            else -> radioSessionController()?.transportControls?.let { if (up) it.skipToNext() else it.skipToPrevious() }
+        }
+    }
     // Band switching and direct tuning only exist on the MCU backend
     fun radioCycleFm()  { if (mcuActive) sendMcuBytes(0x02, 0x1e) }
     fun radioSwitchAm() { if (mcuActive) sendMcuBytes(0x02, 0x1f) }

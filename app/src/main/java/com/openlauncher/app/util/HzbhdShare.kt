@@ -97,4 +97,38 @@ object HzbhdShare {
             )
         }.getOrNull()
     }
+
+    // ---- Key injection (hzbhd_KeyDispatcher) -------------------------------------
+    // Same path as the steering-wheel / panel buttons: the dispatcher hands the key
+    // to whichever app owns the current source (the radio for FM → seek).
+    private const val KEY_DESCRIPTOR = "com.hzbhd.proxy.keydispatcher.aidl.IKeyDispatcherService"
+    private const val TX_SET_KEY_EVENT = 5
+    const val K_NEXT = 20        // next preset
+    const val K_PREV = 21        // previous preset
+    const val K_SEEK_UP = 22     // K_FASTF: tuner seeks to the next station
+    const val K_SEEK_DOWN = 23   // K_FASTB
+    private const val ACTION_CLICK = 0
+
+    /** Sends a hardware-style key click; true if the dispatcher accepted the call. */
+    fun sendKey(key: Int): Boolean {
+        val b = runCatching { getService?.invoke(null, "hzbhd_KeyDispatcher") as IBinder? }.getOrNull()
+            ?: return false
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(KEY_DESCRIPTOR)
+            data.writeInt(key)
+            data.writeInt(ACTION_CLICK)
+            data.writeInt(0)          // no beep
+            data.writeInt(0)          // no Bundle
+            b.transact(TX_SET_KEY_EVENT, data, reply, 0)
+            reply.readException()
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "sendKey $key failed: $e")
+            false
+        } finally {
+            data.recycle(); reply.recycle()
+        }
+    }
 }
