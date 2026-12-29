@@ -13,8 +13,8 @@ android {
         applicationId  = "gr.auris.launcher"
         minSdk         = 21
         targetSdk      = 36
-        versionCode    = 100
-        versionName    = "0.0.5-auris.1"
+        versionCode    = 101
+        versionName    = "0.0.5-auris.2"
     }
 
     buildTypes {
