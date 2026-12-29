@@ -84,6 +84,16 @@
             android:name=".util.TripService"
             android:exported="false"
             android:foregroundServiceType="location" />
+        <service
+            android:name=".service.KeepAliveIme"
+            android:label="Auris keep-alive"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/keepalive_ime" />
+        </service>
     </application>
 
 </manifest>
