@@ -36,6 +36,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_ALTIMETER     = booleanPreferencesKey("show_altimeter")
         val SHOW_SPEEDOMETER   = booleanPreferencesKey("show_speedometer")
         val SHOW_CAR           = booleanPreferencesKey("show_car")
+        val SHOW_TODAY         = booleanPreferencesKey("show_today")
         val SHORTCUTS_JSON     = stringPreferencesKey("shortcuts_json")
         val WIDGET_LAYOUT_JSON = stringPreferencesKey("widget_layout_json")
         val CAR_PLAY_PACKAGE      = stringPreferencesKey("car_play_package")
@@ -109,6 +110,7 @@ class SettingsRepository(private val context: Context) {
                 showAltimeter   = prefs[Keys.SHOW_ALTIMETER]   ?: defaults.showAltimeter,
                 showSpeedometer = prefs[Keys.SHOW_SPEEDOMETER] ?: defaults.showSpeedometer,
                 showCar         = prefs[Keys.SHOW_CAR] ?: defaults.showCar,
+                showToday         = prefs[Keys.SHOW_TODAY] ?: defaults.showToday,
                 shortcuts      = shortcuts,
                 widgetLayout   = widgets,
                 carPlayPackage      = prefs[Keys.CAR_PLAY_PACKAGE]      ?: defaults.carPlayPackage,
@@ -171,6 +173,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.SHOW_ALTIMETER]     = s.showAltimeter
             prefs[Keys.SHOW_SPEEDOMETER]   = s.showSpeedometer
             prefs[Keys.SHOW_CAR]           = s.showCar
+            prefs[Keys.SHOW_TODAY]           = s.showToday
             prefs[Keys.SHORTCUTS_JSON]     = gson.toJson(s.shortcuts)
             prefs[Keys.WIDGET_LAYOUT_JSON] = gson.toJson(s.widgetLayout)
             prefs[Keys.CAR_PLAY_PACKAGE]      = s.carPlayPackage

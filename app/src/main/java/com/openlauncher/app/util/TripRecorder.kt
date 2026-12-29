@@ -73,7 +73,8 @@ object TripRecorder {
         val running = !_state.value.isRunning
         _state.value = _state.value.copy(isRunning = running)
         save(app)
-        if (running) TripService.start(app) else TripService.stop(app)
+        // The service also feeds DayLog; keep it while the TODAY widget needs it
+        if (running) TripService.start(app) else if (!DayLog.active) TripService.stop(app)
     }
 
     fun reset(ctx: Context) {
@@ -137,8 +138,13 @@ class TripService : Service() {
             // repeating the last speed forever.
             val speed = if (now - lastFixAt <= FIX_MAX_AGE_MS) lastSpeed else 0f
             TripRecorder.tick(speed, dt)
-            if (++ticksSinceSave >= 15) { ticksSinceSave = 0; TripRecorder.save(this@TripService) }
-            if (TripRecorder.state.value.isRunning) handler.postDelayed(this, 1000) else stopSelf()
+            DayLog.tick(speed, dt)
+            if (++ticksSinceSave >= 15) {
+                ticksSinceSave = 0
+                TripRecorder.save(this@TripService)
+                DayLog.save(this@TripService)
+            }
+            if (TripRecorder.state.value.isRunning || DayLog.active) handler.postDelayed(this, 1000) else stopSelf()
         }
     }
 
@@ -147,6 +153,8 @@ class TripService : Service() {
     @SuppressLint("MissingPermission")
     override fun onCreate() {
         super.onCreate()
+        TripRecorder.load(this)
+        DayLog.load(this)
         startForeground(NOTIF_ID, buildNotification())
         lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         try {
@@ -162,6 +170,7 @@ class TripService : Service() {
         handler.removeCallbacks(tickRunnable)
         try { lm?.removeUpdates(listener) } catch (_: Exception) {}
         TripRecorder.save(this)
+        DayLog.save(this)
         super.onDestroy()
     }
 
@@ -174,8 +183,8 @@ class TripService : Service() {
         }
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
                 else @Suppress("DEPRECATION") Notification.Builder(this)
-        return b.setContentTitle("Trip recording")
-            .setContentText("Counting distance and time")
+        return b.setContentTitle("Auris launcher")
+            .setContentText("Counting today's distance and drive time")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
             .build()

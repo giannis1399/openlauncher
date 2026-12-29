@@ -90,6 +90,7 @@ data class AppSettings(
     val showAltimeter: Boolean = false,
     val showSpeedometer: Boolean = false,
     val showCar: Boolean = false,
+    val showToday: Boolean = false,
     val dayNightMode: DayNightMode = DayNightMode.DARK,
     val showPip: Boolean = false,
     val pipAppPackage: String = "",
@@ -129,6 +130,7 @@ fun AppSettings.activeWidgetIds(): Set<String> = buildSet {
     if (showAltimeter) add("ALTIMETER")
     if (showSpeedometer) add("SPEEDOMETER")
     if (showCar) add("CAR")
+    if (showToday) add("TODAY")
     if (showVitals) add("VITALS")
     if (showTripTracker) add("TRIP_TRACKER")
     if (showSoundboard) add("SOUNDBOARD")

@@ -63,6 +63,7 @@ private val ALL_WIDGET_TYPES = listOf(
     WidgetTypeInfo("TELEMETRY",   "COMPASS",     Icons.Default.Explore,     "Speed & heading"),
     WidgetTypeInfo("ALTIMETER",   "ALTIMETER",   Icons.Default.FlightTakeoff, "Roll, pitch & altitude"),
     WidgetTypeInfo("SPEEDOMETER", "SPEED",       Icons.Default.Speed,         "GPS speed"),
+    WidgetTypeInfo("TODAY",       "TODAY",       Icons.Default.WbSunny,       "Km today, sunrise & sunset"),
     WidgetTypeInfo("CAR",         "MY CAR",      Icons.Default.DirectionsCar, "Car with speed & trip"),
     WidgetTypeInfo("VITALS",      "VITALS",      Icons.Default.Dns,           "Head Unit Health / Vitals"),
     WidgetTypeInfo("TRIP_TRACKER", "TRIP TRACKER", Icons.Default.Map,          "Trip logs & stats"),
@@ -78,6 +79,7 @@ private fun canAddWidget(settings: com.openlauncher.app.data.AppSettings): Boole
         if (settings.showAltimeter) add("ALTIMETER")
         if (settings.showSpeedometer) add("SPEEDOMETER")
         if (settings.showCar) add("CAR")
+        if (settings.showToday) add("TODAY")
         if (settings.showVitals) add("VITALS")
         if (settings.showTripTracker) add("TRIP_TRACKER")
         if (settings.showSoundboard) add("SOUNDBOARD")
@@ -269,6 +271,7 @@ fun HomeScreen(
                 if (settings.showAltimeter) add("ALTIMETER")
                 if (settings.showSpeedometer) add("SPEEDOMETER")
         if (settings.showCar) add("CAR")
+        if (settings.showToday) add("TODAY")
                 if (settings.showVitals) add("VITALS")
                 if (settings.showTripTracker) add("TRIP_TRACKER")
                 if (settings.showSoundboard) add("SOUNDBOARD")
@@ -346,6 +349,7 @@ fun HomeScreen(
                     "ALTIMETER"   -> "ALTIMETER"
                     "SPEEDOMETER" -> "SPEED"
                     "CAR"         -> ""
+                    "TODAY"       -> "TODAY"
                     "TRIP_TRACKER" -> "TRIP"
                     "SOUNDBOARD"  -> "SOUND"
                     else          -> w.id
@@ -481,6 +485,14 @@ fun HomeScreen(
                             accent    = accent,
                             isDayMode = isDayMode,
                             digitalOnly = settings.speedometerDigitalOnly,
+                            modifier  = Modifier.fillMaxSize()
+                        )
+                        "TODAY" -> TodayWidget(
+                            location  = location,
+                            weather   = weather,
+                            isMetric  = settings.unitSystem == com.openlauncher.app.data.UnitSystem.METRIC,
+                            accent    = accent,
+                            isDayMode = isDayMode,
                             modifier  = Modifier.fillMaxSize()
                         )
                         "CAR" -> CarWidget(
@@ -875,6 +887,7 @@ private fun WidgetLibraryDialog(
         if (settings.showAltimeter) add("ALTIMETER")
         if (settings.showSpeedometer) add("SPEEDOMETER")
         if (settings.showCar) add("CAR")
+        if (settings.showToday) add("TODAY")
         if (settings.showVitals) add("VITALS")
         if (settings.showTripTracker) add("TRIP_TRACKER")
         if (settings.showSoundboard) add("SOUNDBOARD")
