@@ -1,6 +1,6 @@
 package com.openlauncher.app.ui.widget
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -10,9 +10,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,13 +56,7 @@ fun CarWidget(
     val glow = if (isDayMode) null else Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 12f)
 
     Box(modifier = modifier) {
-        Image(
-            painter = painterResource(if (isDayMode) R.drawable.car_auris_light else R.drawable.car_auris_dark),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.CenterStart,
-            modifier = Modifier.fillMaxSize()
-        )
+        CarArtwork(speedMps = (location?.speedMps ?: 0f).coerceAtLeast(0f), isDayMode = isDayMode)
         // Soft fade behind the readout so it never fights with the artwork
         Box(
             Modifier
@@ -110,6 +109,63 @@ fun CarWidget(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp
+                )
+            }
+        }
+    }
+}
+
+// Wheel hubs in the 1344x448 artwork (same spot in the day and night images)
+private const val ART_W = 1344f
+private const val ART_H = 448f
+private val WHEELS = listOf(172f to 324f, 554f to 325f)
+private const val RIM_HALF = 37f
+
+/**
+ * Draws the car artwork cropped like ContentScale.Crop + CenterStart, with the two
+ * rims overlaid as separate sprites that spin with the GPS speed. The frame loop only
+ * runs while moving, and the spin rate is capped so the spokes never strobe at 60 Hz.
+ */
+@Composable
+private fun CarArtwork(speedMps: Float, isDayMode: Boolean) {
+    val body  = ImageBitmap.imageResource(if (isDayMode) R.drawable.car_auris_light else R.drawable.car_auris_dark)
+    val rear  = ImageBitmap.imageResource(if (isDayMode) R.drawable.wheel_light_rear else R.drawable.wheel_dark_rear)
+    val front = ImageBitmap.imageResource(if (isDayMode) R.drawable.wheel_light_front else R.drawable.wheel_dark_front)
+
+    var angle by remember { mutableFloatStateOf(0f) }
+    val speed by rememberUpdatedState(speedMps)
+    val moving = speedMps > 0.8f
+    LaunchedEffect(moving) {
+        if (!moving) return@LaunchedEffect
+        var last = 0L
+        while (true) {
+            withFrameNanos { t ->
+                if (last != 0L) {
+                    val degPerSec = (speed * 3.6f * 6f).coerceAtMost(540f)
+                    angle = (angle + degPerSec * (t - last) / 1_000_000_000f) % 360f
+                }
+                last = t
+            }
+        }
+    }
+
+    Canvas(Modifier.fillMaxSize()) {
+        val scale = maxOf(size.width / ART_W, size.height / ART_H)
+        val oy = (size.height - ART_H * scale) / 2f
+        drawImage(
+            image = body,
+            dstOffset = IntOffset(0, oy.roundToInt()),
+            dstSize = IntSize((ART_W * scale).roundToInt(), (ART_H * scale).roundToInt())
+        )
+        val r = RIM_HALF * scale
+        listOf(rear, front).zip(WHEELS).forEach { (img, c) ->
+            val cx = c.first * scale
+            val cy = oy + c.second * scale
+            rotate(angle, pivot = Offset(cx, cy)) {
+                drawImage(
+                    image = img,
+                    dstOffset = IntOffset((cx - r).roundToInt(), (cy - r).roundToInt()),
+                    dstSize = IntSize((2 * r).roundToInt(), (2 * r).roundToInt())
                 )
             }
         }
