@@ -445,6 +445,36 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // hzbhd tuner, mirrored while the radio is the active source
     private val _bhdRadio = MutableStateFlow<HardwareRadioState?>(null)
 
+    // On wake the unit re-opens the last source's full-screen app (radio, USB player…)
+    // on top of the launcher. Bring the home screen back once that has settled — the
+    // audio keeps playing — but never over the reverse camera or a projection app.
+    private val homeOnWakeSources = setOf(1, 2, 3, 4, 5, 6, 7, 18, 22, 24)
+    private var wakeReceiver: android.content.BroadcastReceiver? = null
+
+    private fun registerHomeOnWake() {
+        if (wakeReceiver != null) return
+        val app = getApplication<Application>()
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    delay(2_500L)
+                    if (HzbhdShare.reverseOn() == true) return@launch
+                    val src = HzbhdShare.currentSourceId() ?: return@launch
+                    if (src !in homeOnWakeSources) return@launch
+                    runCatching {
+                        app.startActivity(Intent(Intent.ACTION_MAIN).apply {
+                            addCategory(Intent.CATEGORY_HOME)
+                            setPackage(app.packageName)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    }
+                }
+            }
+        }
+        app.registerReceiver(r, android.content.IntentFilter(Intent.ACTION_SCREEN_ON))
+        wakeReceiver = r
+    }
+
     private fun startHzbhdPolling() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         if (!HzbhdShare.available) return@launch
         var tick = 0
@@ -713,6 +743,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         locationMgr.stop()
         radioObserver?.let { getApplication<Application>().contentResolver.unregisterContentObserver(it) }
         radioObserver = null
+        wakeReceiver?.let { runCatching { getApplication<Application>().unregisterReceiver(it) } }
+        wakeReceiver = null
     }
 
     init {
@@ -720,6 +752,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         refreshConnectivity()
         if (hasSzchoicewayMcu) startHardwareRadioObserver()
         startHzbhdPolling()
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = HzbhdShare.available
+            if (ok) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { registerHomeOnWake() }
+        }
         // Weather: show the offline cache straight away, then fetch on the first
         // location fix (or the cached position before GPS locks) every 30 minutes.
         // Failed fetches retry after 5 minutes and fall back to the cached forecast,

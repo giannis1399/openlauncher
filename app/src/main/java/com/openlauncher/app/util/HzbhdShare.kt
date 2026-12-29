@@ -66,6 +66,16 @@ object HzbhdShare {
     fun getInt(module: String, key: String): Int? = call(module, TX_GET_INT, key) { it.readInt() }
     fun getString(module: String, key: String): String? = call(module, TX_GET_STRING, key) { it.readString() }
 
+    const val MISC = "MISC"
+    const val KEY_REVERSE = "misc.Reverse"
+
+    /** Reverse gear engaged (camera on screen)? null when unknown. */
+    fun reverseOn(): Boolean? = getInt(MISC, KEY_REVERSE)?.takeIf { it >= 0 }?.let { it != 0 }
+
+    /** Source id the unit restored as foreground (18 = FM, 1..7 = SD/USB, 22/24 = BT audio). */
+    fun currentSourceId(): Int? = getString(SOURCE_MANAGER, KEY_CURRENT_SOURCE)
+        ?.let { runCatching { org.json.JSONObject(it).optInt("id", -1) }.getOrNull() }
+
     /** Headlights on? null when the unit doesn't report it. */
     fun headlightsOn(): Boolean? = getInt(MCU, KEY_LIGHT)?.takeIf { it >= 0 }?.let { it != 0 }
 
