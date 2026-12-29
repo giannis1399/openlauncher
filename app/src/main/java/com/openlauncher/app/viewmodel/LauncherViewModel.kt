@@ -451,23 +451,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val homeOnWakeSources = setOf(1, 2, 3, 4, 5, 6, 7, 18, 22, 24)
     private var wakeReceiver: android.content.BroadcastReceiver? = null
 
+    /** The unit restores the last source app (radio etc.) over home after a
+     *  wake or a cold boot; bring home back over it unless reversing. */
+    private suspend fun bringHomeOverRestoredSource(reason: String, waits: LongArray) {
+        val app = getApplication<Application>()
+        for (wait in waits) {
+            delay(wait)
+            val rev = HzbhdShare.reverseOn()
+            val src = HzbhdShare.currentSourceId()
+            android.util.Log.i("AurisWake", "$reason: reverse=$rev source=$src")
+            if (rev != false) return // unknown or reversing: never cover the camera
+            if (src != null && src !in homeOnWakeSources) return
+            runCatching {
+                app.startActivity(Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    setPackage(app.packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                })
+            }.onFailure { android.util.Log.w("AurisWake", "home failed", it) }
+        }
+    }
+
+    /** Cold boot: wait for the unit to restore its last source (it does so
+     *  ~30 s after home first shows), then bring home over it once. */
+    private suspend fun bringHomeAfterBootRestore() {
+        while (android.os.SystemClock.elapsedRealtime() < 100_000L) {
+            val src = HzbhdShare.currentSourceId()
+            android.util.Log.i("AurisWake", "boot poll: source=$src")
+            if (src != null && src > 0 && android.os.SystemClock.elapsedRealtime() >= 40_000L) {
+                if (src in homeOnWakeSources) bringHomeOverRestoredSource("boot", longArrayOf(1_500L, 3_000L))
+                return
+            }
+            delay(1_000L)
+        }
+    }
+
     private fun registerHomeOnWake() {
         if (wakeReceiver != null) return
         val app = getApplication<Application>()
         val r = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    delay(2_500L)
-                    if (HzbhdShare.reverseOn() == true) return@launch
-                    val src = HzbhdShare.currentSourceId() ?: return@launch
-                    if (src !in homeOnWakeSources) return@launch
-                    runCatching {
-                        app.startActivity(Intent(Intent.ACTION_MAIN).apply {
-                            addCategory(Intent.CATEGORY_HOME)
-                            setPackage(app.packageName)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        })
-                    }
+                    bringHomeOverRestoredSource("screen on", longArrayOf(2_500L, 2_500L))
                 }
             }
         }
@@ -754,7 +779,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         startHzbhdPolling()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val ok = HzbhdShare.available
+            android.util.Log.i("AurisWake", "hzbhd available=$ok")
             if (ok) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { registerHomeOnWake() }
+            // Cold boot: the radio is restored ~30 s after home first shows.
+            if (ok && android.os.SystemClock.elapsedRealtime() < 90_000L) bringHomeAfterBootRestore()
         }
         // Weather: show the offline cache straight away, then fetch on the first
         // location fix (or the cached position before GPS locks) every 30 minutes.
