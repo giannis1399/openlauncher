@@ -78,15 +78,22 @@ class MainActivity : ComponentActivity() {
             val pickerSlot      by vm.shortcutPickerSlot.collectAsStateWithLifecycle()
             val appPickerTarget by vm.appPickerTarget.collectAsStateWithLifecycle()
 
-            val accent         = Color(settings.accentColor)
-            val bg             = if (settings.useCustomBackgroundColor) {
+            // Day mode: a bright accent like #3D9BFF washes out on white, so darken it
+            // a little for contrast; the custom (dark) background is a night palette
+            // and is replaced by a light gradient while the day theme is active.
+            val accent         = if (isDayMode) com.openlauncher.app.ui.theme.dayAwareAccent(settings.accentColor, true)
+                                 else Color(settings.accentColor)
+            val useCustomBg    = settings.useCustomBackgroundColor && !isDayMode
+            val bg             = if (useCustomBg) {
                 Color(settings.backgroundColor)
             } else {
                 if (isDayMode) Color(0xFFEEEEEE) else Color.Black
             }
             val textColor      = if (isDayMode) Color(0xFF111111) else Color(settings.fontColor)
             val bgGradientEnd  = Color(settings.gradientEndColor)
-            val bgBrush        = if (settings.useCustomBackgroundColor && settings.useGradient) {
+            val bgBrush        = if (isDayMode && settings.useCustomBackgroundColor) {
+                androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFF5F9FE), Color(0xFFD6E4F5)))
+            } else if (useCustomBg && settings.useGradient) {
                 val colors = listOf(bg, bgGradientEnd)
                 when (settings.gradientDirection) {
                     GradientDirection.TOP_TO_BOTTOM -> androidx.compose.ui.graphics.Brush.verticalGradient(colors)
@@ -113,7 +120,7 @@ class MainActivity : ComponentActivity() {
                     textScale  = settings.textScale,
                     appFont    = settings.appFont,
                     isDayMode  = isDayMode,
-                    useCustomBg = settings.useCustomBackgroundColor
+                    useCustomBg = useCustomBg
                 ) {
                 if (!settings.onboardingCompleted) {
                     OnboardingScreen(

@@ -62,3 +62,7 @@ fun OpenLauncherTheme(
         )
     }
 }
+
+/** Accent used on screen: darkened in day mode so a bright accent keeps contrast on white. */
+fun dayAwareAccent(argb: Int, isDayMode: Boolean): Color =
+    if (isDayMode) androidx.compose.ui.graphics.lerp(Color(argb), Color(0xFF0A1F3D), 0.25f) else Color(argb)

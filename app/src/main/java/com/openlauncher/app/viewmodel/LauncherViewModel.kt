@@ -21,6 +21,7 @@ import com.openlauncher.app.data.SettingsRepository
 import com.openlauncher.app.data.ShortcutConfig
 import com.openlauncher.app.data.SoundPadConfig
 import com.openlauncher.app.data.WeatherApi
+import com.openlauncher.app.data.WeatherCache
 import com.openlauncher.app.data.activeWidgetIds
 import com.openlauncher.app.data.computeWidgetMove
 import com.openlauncher.app.data.defaultShortcuts
@@ -223,6 +224,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 "TELEMETRY"   -> copy(showTelemetry = true)
                 "ALTIMETER"   -> copy(showAltimeter = true)
                 "SPEEDOMETER" -> copy(showSpeedometer = true)
+                "CAR"         -> copy(showCar = true)
                 "VITALS"      -> copy(showVitals = true)
                 "TRIP_TRACKER" -> copy(showTripTracker = true)
                 "SOUNDBOARD"  -> copy(showSoundboard = true)
@@ -254,6 +256,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 "TELEMETRY"   -> copy(showTelemetry = false)
                 "ALTIMETER"   -> copy(showAltimeter = false)
                 "SPEEDOMETER" -> copy(showSpeedometer = false)
+                "CAR"         -> copy(showCar = false)
                 "VITALS"      -> copy(showVitals = false)
                 "TRIP_TRACKER" -> copy(showTripTracker = false)
                 "SOUNDBOARD"  -> copy(showSoundboard = false)
@@ -381,8 +384,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val weatherError: StateFlow<String?> = _weatherError
 
     private var weatherJob: Job? = null
+    private var lastLiveWeatherMs = 0L
 
-    fun fetchWeather(lat: Double, lon: Double, metric: Boolean) {
+    /** Show the cached forecast for this hour unless a recent live reading is on screen. */
+    private fun showCachedWeatherIfStale() {
+        if (System.currentTimeMillis() - lastLiveWeatherMs < 45 * 60 * 1_000L) return
+        val entry = WeatherCache.load(getApplication()) ?: return
+        runCatching { WeatherCache.stateAt(entry) }.getOrNull()?.let { _weather.value = it }
+    }
+
+    fun fetchWeather(lat: Double, lon: Double, metric: Boolean, onResult: (Boolean) -> Unit = {}) {
         weatherJob?.cancel()
         weatherJob = viewModelScope.launch {
             try {
@@ -390,17 +401,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 // converts for display, so requesting fahrenheit just round-tripped
                 // the value through two lossy conversions
                 val resp = WeatherApi.service.getForecast(lat, lon, temperatureUnit = "celsius")
+                WeatherCache.save(getApplication(), lat, lon, resp)
+                val (hi, lo) = runCatching { WeatherCache.todayHighLow(resp) }.getOrDefault(null to null)
                 resp.currentWeather?.let { cw ->
+                    lastLiveWeatherMs = System.currentTimeMillis()
                     _weather.value = WeatherState(
                         temperatureCelsius = cw.temperature,
                         weatherCode       = cw.weathercode,
                         windspeedKmh      = cw.windspeed,
-                        isDay             = cw.isDay == 1
+                        isDay             = cw.isDay == 1,
+                        highCelsius       = hi,
+                        lowCelsius        = lo,
+                        fetchedAtMs       = System.currentTimeMillis()
                     )
                 }
                 _weatherError.value = null
+                onResult(true)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _weatherError.value = e.message
+                showCachedWeatherIfStale()
+                onResult(false)
             }
         }
     }
@@ -420,7 +442,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         when (s.dayNightMode) {
             DayNightMode.DARK   -> false
             DayNightMode.LIGHT  -> true
-            DayNightMode.AUTO   -> if (loc != null) SunriseSunset.isDay(loc.latitude, loc.longitude) else false
+            DayNightMode.AUTO   -> {
+                // Before the first GPS fix use where the weather was last fetched,
+                // so the theme doesn't sit in dark mode all morning in a garage
+                val pos = loc?.let { it.latitude to it.longitude }
+                    ?: WeatherCache.load(getApplication())?.let { it.lat to it.lon }
+                if (pos != null) SunriseSunset.isDay(pos.first, pos.second)
+                else java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 7..18
+            }
             DayNightMode.SYSTEM -> false // placeholder — overridden in MainActivity via isSystemInDarkTheme()
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -661,18 +690,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         loadInstalledApps()
         refreshConnectivity()
         if (hasSzchoicewayMcu) startHardwareRadioObserver()
-        // Fetch weather on first location fix, then every 30 minutes.
-        // The minute ticker covers the parked case where no location updates arrive.
+        // Weather: show the offline cache straight away, then fetch on the first
+        // location fix (or the cached position before GPS locks) every 30 minutes.
+        // Failed fetches retry after 5 minutes and fall back to the cached forecast,
+        // which the minute ticker also rolls forward hour by hour while offline.
+        showCachedWeatherIfStale()
         viewModelScope.launch {
-            var lastFetchMs = 0L
+            var lastOkMs = 0L
+            var lastTryMs = 0L
             merge(
-                locationMgr.location.filterNotNull(),
-                minuteTicker.mapNotNull { locationMgr.location.value }
-            ).collect { loc ->
+                locationMgr.location.filterNotNull().map { it.latitude to it.longitude },
+                minuteTicker.mapNotNull {
+                    locationMgr.location.value?.let { it.latitude to it.longitude }
+                        ?: WeatherCache.load(getApplication())?.let { it.lat to it.lon }
+                }
+            ).collect { (lat, lon) ->
+                showCachedWeatherIfStale()
                 val now = System.currentTimeMillis()
-                if (now - lastFetchMs >= 30 * 60 * 1_000L) {
-                    lastFetchMs = now
-                    fetchWeather(loc.latitude, loc.longitude, settings.value.unitSystem.name == "METRIC")
+                if (now - lastOkMs >= 30 * 60 * 1_000L && now - lastTryMs >= 5 * 60 * 1_000L) {
+                    lastTryMs = now
+                    fetchWeather(lat, lon, settings.value.unitSystem.name == "METRIC") { ok ->
+                        if (ok) lastOkMs = System.currentTimeMillis()
+                    }
                 }
             }
         }

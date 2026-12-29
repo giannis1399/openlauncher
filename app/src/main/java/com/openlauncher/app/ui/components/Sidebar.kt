@@ -60,10 +60,10 @@ fun Sidebar(
     modifier: Modifier = Modifier
 ) {
     val isDayMode    = LocalDayMode.current
-    val accent       = Color(settings.accentColor)
-    val sidebarBg    = if (isDayMode) Color(0xFFE0E0E0) else Color.Black.copy(alpha = 0.4f)
-    val iconInactive = if (isDayMode) Color(0xFF777777) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f)
-    val dividerColor = if (isDayMode) Color(0xFFCCCCCC) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
+    val accent       = com.openlauncher.app.ui.theme.dayAwareAccent(settings.accentColor, isDayMode)
+    val sidebarBg    = if (isDayMode) Color(0xFFE8F0FA) else Color.Black.copy(alpha = 0.4f)
+    val iconInactive = if (isDayMode) Color(0xFF5A6B80) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f)
+    val dividerColor = if (isDayMode) Color(0xFFC9D7EA) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
     val density      = LocalDensity.current
     val slotSizePx   = with(density) { SLOT_SIZE.toPx() }
 

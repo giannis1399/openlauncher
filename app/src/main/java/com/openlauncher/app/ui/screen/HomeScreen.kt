@@ -63,6 +63,7 @@ private val ALL_WIDGET_TYPES = listOf(
     WidgetTypeInfo("TELEMETRY",   "COMPASS",     Icons.Default.Explore,     "Speed & heading"),
     WidgetTypeInfo("ALTIMETER",   "ALTIMETER",   Icons.Default.FlightTakeoff, "Roll, pitch & altitude"),
     WidgetTypeInfo("SPEEDOMETER", "SPEED",       Icons.Default.Speed,         "GPS speed"),
+    WidgetTypeInfo("CAR",         "MY CAR",      Icons.Default.DirectionsCar, "Car with speed & trip"),
     WidgetTypeInfo("VITALS",      "VITALS",      Icons.Default.Dns,           "Head Unit Health / Vitals"),
     WidgetTypeInfo("TRIP_TRACKER", "TRIP TRACKER", Icons.Default.Map,          "Trip logs & stats"),
     WidgetTypeInfo("SOUNDBOARD",  "SOUNDBOARD",  Icons.Default.Piano,         "Custom sound pads")
@@ -76,6 +77,7 @@ private fun canAddWidget(settings: com.openlauncher.app.data.AppSettings): Boole
         if (settings.showTelemetry) add("TELEMETRY")
         if (settings.showAltimeter) add("ALTIMETER")
         if (settings.showSpeedometer) add("SPEEDOMETER")
+        if (settings.showCar) add("CAR")
         if (settings.showVitals) add("VITALS")
         if (settings.showTripTracker) add("TRIP_TRACKER")
         if (settings.showSoundboard) add("SOUNDBOARD")
@@ -136,16 +138,16 @@ fun HomeScreen(
     onAssignRadio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val accent       = Color(settings.accentColor)
+    val accent       = com.openlauncher.app.ui.theme.dayAwareAccent(settings.accentColor, isDayMode)
     val gap          = 6.dp
     val hasWallpaper = settings.wallpaperUri.isNotEmpty()
     val widgetBg     = when {
-        isDayMode    -> Color(0xFFFFFFFF)
+        isDayMode    -> Color(0xF2FFFFFF)
         hasWallpaper -> Color(0xCC000000)
         else         -> Color.Black.copy(alpha = 0.35f)
     }
     val widgetBorder = when {
-        isDayMode    -> Color(0xFFCCCCCC)
+        isDayMode    -> Color(0xFFC9D7EA)
         hasWallpaper -> Color(0x22FFFFFF)
         else         -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
     }
@@ -266,6 +268,7 @@ fun HomeScreen(
                 if (settings.showTelemetry) add("TELEMETRY")
                 if (settings.showAltimeter) add("ALTIMETER")
                 if (settings.showSpeedometer) add("SPEEDOMETER")
+        if (settings.showCar) add("CAR")
                 if (settings.showVitals) add("VITALS")
                 if (settings.showTripTracker) add("TRIP_TRACKER")
                 if (settings.showSoundboard) add("SOUNDBOARD")
@@ -342,6 +345,7 @@ fun HomeScreen(
                     "TELEMETRY"   -> "COMPASS"
                     "ALTIMETER"   -> "ALTIMETER"
                     "SPEEDOMETER" -> "SPEED"
+                    "CAR"         -> ""
                     "TRIP_TRACKER" -> "TRIP"
                     "SOUNDBOARD"  -> "SOUND"
                     else          -> w.id
@@ -479,6 +483,14 @@ fun HomeScreen(
                             digitalOnly = settings.speedometerDigitalOnly,
                             modifier  = Modifier.fillMaxSize()
                         )
+                        "CAR" -> CarWidget(
+                            location    = location,
+                            isMetric    = settings.unitSystem == com.openlauncher.app.data.UnitSystem.METRIC,
+                            vehicleName = settings.vehicleName,
+                            accent      = accent,
+                            isDayMode   = isDayMode,
+                            modifier    = Modifier.fillMaxSize()
+                        )
                         "VITALS" -> VitalsWidget(
                             accent    = accent,
                             isDayMode = isDayMode,
@@ -506,7 +518,7 @@ fun HomeScreen(
                     val labelColor = when {
                         isGhost -> Color.Transparent
                         w.id == "NOW_PLAYING" && nowPlaying?.albumArt != null && nowPlaying.title.isNotEmpty() -> Color.Transparent
-                        isDayMode -> Color(0xFF999999)
+                        isDayMode -> Color(0xFF7A8AA0)
                         else      -> Color(0xFF3A3A3A)
                     }
                     Text(
@@ -862,6 +874,7 @@ private fun WidgetLibraryDialog(
         if (settings.showTelemetry) add("TELEMETRY")
         if (settings.showAltimeter) add("ALTIMETER")
         if (settings.showSpeedometer) add("SPEEDOMETER")
+        if (settings.showCar) add("CAR")
         if (settings.showVitals) add("VITALS")
         if (settings.showTripTracker) add("TRIP_TRACKER")
         if (settings.showSoundboard) add("SOUNDBOARD")

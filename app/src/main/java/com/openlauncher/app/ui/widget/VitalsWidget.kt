@@ -263,7 +263,7 @@ private fun BarGauge(
     isDayMode: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val trackColor = if (isDayMode) Color(0xFFD6D6D6) else androidx.compose.material3.MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
+    val trackColor = if (isDayMode) Color(0xFFD5E1EF) else androidx.compose.material3.MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
     val contentColor = if (isDayMode) Color(0xFF111111) else androidx.compose.material3.MaterialTheme.colorScheme.onBackground
     val labelColor = if (isDayMode) Color(0xFF666666) else androidx.compose.material3.MaterialTheme.colorScheme.onBackground.copy(alpha = 0.35f)
 
@@ -319,7 +319,7 @@ private fun DialGauge(
     isDayMode: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val trackColor = if (isDayMode) Color(0xFFD6D6D6) else androidx.compose.material3.MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
+    val trackColor = if (isDayMode) Color(0xFFD5E1EF) else androidx.compose.material3.MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
     val contentColor = if (isDayMode) Color(0xFF111111) else androidx.compose.material3.MaterialTheme.colorScheme.onBackground
     val labelColor = if (isDayMode) Color(0xFF666666) else androidx.compose.material3.MaterialTheme.colorScheme.onBackground.copy(alpha = 0.35f)
 
@@ -328,7 +328,7 @@ private fun DialGauge(
         contentAlignment = Alignment.Center
     ) {
         val sizePx = minOf(maxWidth, maxHeight)
-        val strokeWidth = 4.5.dp
+        val strokeWidth = 6.dp
 
         Box(
             modifier = Modifier.size(sizePx),
@@ -387,7 +387,7 @@ private fun DialGauge(
                 Text(
                     text = displayValue,
                     color = contentColor,
-                    fontSize = 11.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
@@ -395,7 +395,7 @@ private fun DialGauge(
                 Text(
                     text = label,
                     color = labelColor,
-                    fontSize = 7.sp,
+                    fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.5.sp,
                     textAlign = TextAlign.Center

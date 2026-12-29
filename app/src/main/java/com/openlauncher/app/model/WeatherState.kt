@@ -4,8 +4,20 @@ data class WeatherState(
     val temperatureCelsius: Double,
     val weatherCode: Int,
     val windspeedKmh: Double,
-    val isDay: Boolean
+    val isDay: Boolean,
+    val highCelsius: Double? = null,
+    val lowCelsius: Double? = null,
+    /** True when shown from the offline 7-day cache instead of a live fetch. */
+    val fromCache: Boolean = false,
+    val fetchedAtMs: Long = 0L
 ) {
+    fun highLowDisplay(metric: Boolean): String? {
+        val h = highCelsius ?: return null
+        val l = lowCelsius ?: return null
+        fun f(c: Double) = Math.round(if (metric) c else celsiusToFahrenheit(c))
+        return "↑${f(h)}°  ↓${f(l)}°"
+    }
+
     // roundToInt, not toInt — truncation displayed 20.9° as 20°
     fun temperatureDisplay(metric: Boolean): String =
         if (metric) "${Math.round(temperatureCelsius)}°C"

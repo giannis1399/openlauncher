@@ -21,7 +21,7 @@ fun WeatherWidget(
     modifier: Modifier = Modifier
 ) {
     val contentColor = if (isDayMode) Color(0xFF111111) else MaterialTheme.colorScheme.onBackground
-    val subColor     = if (isDayMode) Color(0xFF888888) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
+    val subColor     = if (isDayMode) Color(0xFF5A6B80) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
 
     Box(modifier = modifier) {
         if (state != null) {
@@ -48,6 +48,26 @@ fun WeatherWidget(
                     fontSize      = 9.sp,
                     letterSpacing = 1.sp
                 )
+                state.highLowDisplay(metric)?.let { hl ->
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text          = hl,
+                        color         = contentColor.copy(alpha = 0.75f),
+                        fontSize      = 10.sp,
+                        fontWeight    = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                }
+                if (state.fromCache) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text          = "OFFLINE FORECAST",
+                        color         = if (isDayMode) Color(0xFF1B4F8F) else accent.copy(alpha = 0.7f),
+                        fontSize      = 7.sp,
+                        fontWeight    = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                }
             }
         }
     }
