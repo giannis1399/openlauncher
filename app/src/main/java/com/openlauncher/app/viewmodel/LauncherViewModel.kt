@@ -582,6 +582,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 if (l != _carLights.value) {
                     android.util.Log.i("AurisTheme", "lights=$l")
                     _carLights.value = l
+                    if (l != null) onLightsForBrightness(l)
                 }
                 delay(400L)
             }
@@ -602,6 +603,49 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             tick++
             delay(1_500L)
+        }
+    }
+
+    // ── Night dimming ─────────────────────────────────────────────────────────
+    // Lights on: remember the day brightness, glide to the night one.
+    // Lights off: remember the night brightness (the user may have changed it),
+    // glide back to the day one. "dimmed" survives a restart, so a launcher
+    // killed at night still restores the day level when the lights go off.
+    private var dimJob: kotlinx.coroutines.Job? = null
+    @Volatile private var dimRampTarget = -1
+
+    private fun onLightsForBrightness(on: Boolean) {
+        val ctx = getApplication<Application>()
+        if (!android.provider.Settings.System.canWrite(ctx)) {
+            android.util.Log.i("AurisTheme", "night dim skipped: no WRITE_SETTINGS"); return
+        }
+        val cr = ctx.contentResolver
+        val key = android.provider.Settings.System.SCREEN_BRIGHTNESS
+        val sp = ctx.getSharedPreferences("night_dim", Context.MODE_PRIVATE)
+        // Mid-ramp the setting is an in-between value; count the ramp's goal
+        val cur = if (dimJob?.isActive == true && dimRampTarget >= 0) dimRampTarget
+                  else android.provider.Settings.System.getInt(cr, key, 102)
+        val dimmed = sp.getBoolean("dimmed", false)
+        val target = if (on) {
+            if (dimmed) return
+            sp.edit().putInt("day", cur).putBoolean("dimmed", true).apply()
+            sp.getInt("night", (cur * 0.4f).toInt().coerceAtLeast(20))
+        } else {
+            if (!dimmed) return
+            sp.edit().putInt("night", cur).putBoolean("dimmed", false).apply()
+            sp.getInt("day", 102)
+        }.coerceIn(10, 255)
+        android.util.Log.i("AurisTheme", "brightness $cur -> $target (lights=$on)")
+        dimJob?.cancel()
+        dimRampTarget = target
+        dimJob = viewModelScope.launch(Dispatchers.IO) {
+            val from = android.provider.Settings.System.getInt(cr, key, cur)
+            val steps = 12
+            for (i in 1..steps) {
+                val v = from + (target - from) * i / steps
+                runCatching { android.provider.Settings.System.putInt(cr, key, v) }
+                delay(50L)
+            }
         }
     }
 

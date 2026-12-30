@@ -3,6 +3,8 @@
 
     <!-- Network for weather API -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Night dimming: screen brightness follows the headlights (granted via appops) -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 

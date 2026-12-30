@@ -85,23 +85,28 @@ class MainActivity : ComponentActivity() {
             var themeSnap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
             val snapAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
             val composedAt = remember { android.os.SystemClock.elapsedRealtime() }
+            val composeView = androidx.compose.ui.platform.LocalView.current
             LaunchedEffect(targetDay, settingsLoaded) {
-                if (targetDay == isDayMode) return@LaunchedEffect
-                if (!settingsLoaded || android.os.SystemClock.elapsedRealtime() - composedAt < 2_500L) {
-                    isDayMode = targetDay; return@LaunchedEffect
-                }
-                val shot = captureWindow()
-                if (shot != null) {
-                    snapAlpha.snapTo(1f)
-                    themeSnap = shot.asImageBitmap()
-                    androidx.compose.runtime.withFrameNanos { }   // picture on screen first
-                }
-                isDayMode = targetDay
-                if (shot != null) {
-                    snapAlpha.animateTo(0f, androidx.compose.animation.core.tween(650,
-                        easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                // A new switch cancels a running fade: whatever happens, the
+                // picture is taken down in finally so it can never stay stuck
+                try {
+                    if (targetDay == isDayMode) return@LaunchedEffect
+                    if (!settingsLoaded || android.os.SystemClock.elapsedRealtime() - composedAt < 2_500L) {
+                        isDayMode = targetDay; return@LaunchedEffect
+                    }
+                    val shot = captureWindow(composeView)
+                    if (shot != null) {
+                        snapAlpha.snapTo(1f)
+                        themeSnap = shot.asImageBitmap()
+                        androidx.compose.runtime.withFrameNanos { }   // picture on screen first
+                    }
+                    isDayMode = targetDay
+                    if (shot != null) {
+                        snapAlpha.animateTo(0f, androidx.compose.animation.core.tween(650,
+                            easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    }
+                } finally {
                     themeSnap = null
-                    shot.recycle()
                 }
             }
             val pickerSlot      by vm.shortcutPickerSlot.collectAsStateWithLifecycle()
@@ -338,13 +343,16 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Current window contents as a bitmap (PixelCopy: exact GPU output), or null. */
-    private suspend fun captureWindow(): android.graphics.Bitmap? {
-        val v = window.decorView
+    private suspend fun captureWindow(v: android.view.View): android.graphics.Bitmap? {
+        // Only the launcher's own area: with the 9 px overscan the window is
+        // wider than the content, and a whole-window picture would be squeezed
         if (v.width <= 0 || v.height <= 0) return null
+        val loc = IntArray(2).also { v.getLocationInWindow(it) }
+        val src = android.graphics.Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
         val bmp = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888)
         return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
             try {
-                android.view.PixelCopy.request(window, bmp, { res ->
+                android.view.PixelCopy.request(window, src, bmp, { res ->
                     if (res == android.view.PixelCopy.SUCCESS) cont.resume(bmp) {}
                     else { bmp.recycle(); cont.resume(null) {} }
                 }, android.os.Handler(android.os.Looper.getMainLooper()))
