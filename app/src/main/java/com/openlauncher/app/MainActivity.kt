@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -77,22 +78,32 @@ class MainActivity : ComponentActivity() {
             val systemIsDark = isSystemInDarkTheme()
             val targetDay = if (settings.dayNightMode == DayNightMode.SYSTEM) !systemIsDark else isDayModeVM
 
-            // Day/night switch: fade a veil of the new background over the screen,
-            // swap the theme underneath while it's covered, then fade the veil away.
-            // Snaps instead during the first seconds (settings still loading).
+            // Day/night switch as a real crossfade: grab the screen as it is,
+            // lay that picture over everything, swap the theme underneath and
+            // fade the picture out. Snaps during the first seconds (settings loading).
             var isDayMode by remember { mutableStateOf(targetDay) }
-            val veil = remember { androidx.compose.animation.core.Animatable(0f) }
+            var themeSnap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+            val snapAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
             val composedAt = remember { android.os.SystemClock.elapsedRealtime() }
             LaunchedEffect(targetDay, settingsLoaded) {
                 if (targetDay == isDayMode) return@LaunchedEffect
                 if (!settingsLoaded || android.os.SystemClock.elapsedRealtime() - composedAt < 2_500L) {
                     isDayMode = targetDay; return@LaunchedEffect
                 }
-                veil.animateTo(1f, androidx.compose.animation.core.tween(260))
+                val shot = captureWindow()
+                if (shot != null) {
+                    snapAlpha.snapTo(1f)
+                    themeSnap = shot.asImageBitmap()
+                    androidx.compose.runtime.withFrameNanos { }   // picture on screen first
+                }
                 isDayMode = targetDay
-                veil.animateTo(0f, androidx.compose.animation.core.tween(420))
+                if (shot != null) {
+                    snapAlpha.animateTo(0f, androidx.compose.animation.core.tween(650,
+                        easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    themeSnap = null
+                    shot.recycle()
+                }
             }
-            val veilColor = if (targetDay) Color(0xFFEEEEEE) else Color.Black
             val pickerSlot      by vm.shortcutPickerSlot.collectAsStateWithLifecycle()
             val appPickerTarget by vm.appPickerTarget.collectAsStateWithLifecycle()
 
@@ -315,13 +326,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
             } // CompositionLocalProvider
-            if (veil.value > 0f) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .graphicsLayer { alpha = veil.value }
-                        .background(veilColor)
+            themeSnap?.let { snap ->
+                androidx.compose.foundation.Image(
+                    bitmap = snap,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = snapAlpha.value }
                 )
             }
+        }
+    }
+
+    /** Current window contents as a bitmap (PixelCopy: exact GPU output), or null. */
+    private suspend fun captureWindow(): android.graphics.Bitmap? {
+        val v = window.decorView
+        if (v.width <= 0 || v.height <= 0) return null
+        val bmp = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888)
+        return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            try {
+                android.view.PixelCopy.request(window, bmp, { res ->
+                    if (res == android.view.PixelCopy.SUCCESS) cont.resume(bmp) {}
+                    else { bmp.recycle(); cont.resume(null) {} }
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            } catch (e: Exception) { bmp.recycle(); cont.resume(null) {} }
         }
     }
 
