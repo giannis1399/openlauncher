@@ -15,6 +15,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -74,7 +75,24 @@ class MainActivity : ComponentActivity() {
             val isDayModeVM by vm.isDayMode.collectAsStateWithLifecycle()
             val hardwareRadio by vm.hardwareRadio.collectAsStateWithLifecycle()
             val systemIsDark = isSystemInDarkTheme()
-            val isDayMode = if (settings.dayNightMode == DayNightMode.SYSTEM) !systemIsDark else isDayModeVM
+            val targetDay = if (settings.dayNightMode == DayNightMode.SYSTEM) !systemIsDark else isDayModeVM
+
+            // Day/night switch: fade a veil of the new background over the screen,
+            // swap the theme underneath while it's covered, then fade the veil away.
+            // Snaps instead during the first seconds (settings still loading).
+            var isDayMode by remember { mutableStateOf(targetDay) }
+            val veil = remember { androidx.compose.animation.core.Animatable(0f) }
+            val composedAt = remember { android.os.SystemClock.elapsedRealtime() }
+            LaunchedEffect(targetDay, settingsLoaded) {
+                if (targetDay == isDayMode) return@LaunchedEffect
+                if (!settingsLoaded || android.os.SystemClock.elapsedRealtime() - composedAt < 2_500L) {
+                    isDayMode = targetDay; return@LaunchedEffect
+                }
+                veil.animateTo(1f, androidx.compose.animation.core.tween(260))
+                isDayMode = targetDay
+                veil.animateTo(0f, androidx.compose.animation.core.tween(420))
+            }
+            val veilColor = if (targetDay) Color(0xFFEEEEEE) else Color.Black
             val pickerSlot      by vm.shortcutPickerSlot.collectAsStateWithLifecycle()
             val appPickerTarget by vm.appPickerTarget.collectAsStateWithLifecycle()
 
@@ -297,6 +315,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
             } // CompositionLocalProvider
+            if (veil.value > 0f) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer { alpha = veil.value }
+                        .background(veilColor)
+                )
+            }
         }
     }
 

@@ -321,10 +321,40 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _appsLoading = MutableStateFlow(false)
     val appsLoading: StateFlow<Boolean> = _appsLoading
 
+    // A reload asked for while one runs is queued, so a change is never missed
+    private val appsLoadRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var appsReloadPending = false
+    private var packageReceiver: android.content.BroadcastReceiver? = null
+    private var appsReloadJob: kotlinx.coroutines.Job? = null
+
+    /** Install / uninstall / update / enable / disable → refresh the app list. */
+    private fun registerPackageReceiver() {
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                // One install fires several broadcasts; reload once they settle
+                appsReloadJob?.cancel()
+                appsReloadJob = viewModelScope.launch {
+                    delay(700L)
+                    loadInstalledApps()
+                }
+            }
+        }
+        getApplication<Application>().registerReceiver(r, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        })
+        packageReceiver = r
+    }
+
     fun loadInstalledApps() {
-        if (_appsLoading.value) return
+        if (!appsLoadRunning.compareAndSet(false, true)) { appsReloadPending = true; return }
         viewModelScope.launch(Dispatchers.IO) {
-            _appsLoading.value = true
+          try {
+            // Spinner only for the first load; later refreshes swap the list in place
+            if (_apps.value.isEmpty()) _appsLoading.value = true
             val pm = getApplication<Application>().packageManager
 
             // Use getInstalledApplications — same source Android Settings uses,
@@ -344,7 +374,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 .distinctBy { it.packageName }
                 .sortedBy { it.appName }
+          } finally {
             _appsLoading.value = false
+            appsLoadRunning.set(false)
+            if (appsReloadPending) { appsReloadPending = false; loadInstalledApps() }
+          }
         }
     }
 
@@ -540,9 +574,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun startHzbhdPolling() = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         if (!HzbhdShare.available) return@launch
+        // Headlights get their own fast loop (one cheap binder int) so the
+        // day/night theme follows the light switch within ~0.4 s
+        launch {
+            while (true) {
+                val l = HzbhdShare.headlightsOn()
+                if (l != _carLights.value) {
+                    android.util.Log.i("AurisTheme", "lights=$l")
+                    _carLights.value = l
+                }
+                delay(400L)
+            }
+        }
         var tick = 0
         while (true) {
-            if (tick % 2 == 0) _carLights.value = HzbhdShare.headlightsOn()
             _bhdRadio.value = HzbhdShare.activeRadio()?.let { r ->
                 val band = r.band.ifBlank { "FM" }
                 if (r.presetIndex in 1..6 && r.freq.isNotBlank()) learnPreset(band, r.presetIndex, r.freq)
@@ -843,6 +888,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         radioObserver = null
         wakeReceiver?.let { runCatching { getApplication<Application>().unregisterReceiver(it) } }
         wakeReceiver = null
+        packageReceiver?.let { runCatching { getApplication<Application>().unregisterReceiver(it) } }
+        packageReceiver = null
         netCallback?.let {
             val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             runCatching { cm.unregisterNetworkCallback(it) }
@@ -852,6 +899,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         loadInstalledApps()
+        registerPackageReceiver()
         refreshConnectivity()
         if (hasSzchoicewayMcu) startHardwareRadioObserver()
         startHzbhdPolling()
